@@ -190,15 +190,27 @@ class MainWindow(QMainWindow):
         controls.addWidget(mode_label)
 
         self.mode_combo = QComboBox()
-        self.mode_combo.setFixedWidth(110)
+        self.mode_combo.setFixedWidth(95)
         for mode in EncryptionMode:
             self.mode_combo.addItem(mode.value, mode)
         self.mode_combo.setCurrentIndex(0)
         controls.addWidget(self.mode_combo)
 
+        key_size_label = QLabel("Key Size:")
+        key_size_label.setObjectName("boldLabel")
+        key_size_label.setContentsMargins(6, 0, 0, 0)
+        controls.addWidget(key_size_label)
+
+        self.key_size_combo = QComboBox()
+        self.key_size_combo.setFixedWidth(95)
+        for bits in (128, 192, 256):
+            self.key_size_combo.addItem(f"{bits}-bit", bits)
+        self.key_size_combo.setCurrentIndex(0)
+        controls.addWidget(self.key_size_combo)
+
         key_label = QLabel("AES Key (Base64):")
         key_label.setObjectName("boldLabel")
-        key_label.setContentsMargins(10, 0, 0, 0)
+        key_label.setContentsMargins(6, 0, 0, 0)
         controls.addWidget(key_label)
 
         self.key_input = QLineEdit()
@@ -305,9 +317,10 @@ class MainWindow(QMainWindow):
 
     def on_generate_key(self) -> None:
         try:
-            key = generate_key()
+            key_size = self.key_size_combo.currentData()
+            key = generate_key(key_size)
             self.key_input.setText(encode_key(key))
-            self._update_status("New 128-bit AES key generated.")
+            self._update_status(f"New {key_size}-bit AES key generated.")
         except Exception as exc:
             self._update_status(f"Failed to generate key: {exc}", is_error=True)
 
@@ -331,6 +344,9 @@ class MainWindow(QMainWindow):
             if file_path:
                 key = load_key_from_file(file_path)
                 self.key_input.setText(encode_key(key))
+                idx = self.key_size_combo.findData(len(key) * 8)
+                if idx >= 0:
+                    self.key_size_combo.setCurrentIndex(idx)
                 self._update_status(f"Key loaded from {Path(file_path).name}")
         except Exception as exc:
             self._update_status(f"Failed to load key: {exc}", is_error=True)

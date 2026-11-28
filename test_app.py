@@ -146,10 +146,13 @@ class TestGuiWorkflow(unittest.TestCase):
         self.assertEqual(window.windowTitle(), "AES Image Encryption & Decryption")
         self.assertEqual(window.mode_combo.currentText(), "ECB")
 
-        # Generate key
-        window.on_generate_key()
-        self.assertTrue(len(window.key_input.text()) > 0)
-        self.assertIn("New 128-bit AES key generated.", window.status_label.text())
+        # Generate keys across 128, 192, and 256-bit options
+        self.assertEqual(window.key_size_combo.currentData(), 128)
+        for bits, expected_bytes in ((128, 16), (192, 24), (256, 32)):
+            window.key_size_combo.setCurrentIndex(window.key_size_combo.findData(bits))
+            window.on_generate_key()
+            self.assertEqual(len(decode_key(window.key_input.text())), expected_bytes)
+            self.assertIn(f"New {bits}-bit AES key generated.", window.status_label.text())
 
         # Load input image directly and run CBC encrypt -> decrypt
         window.mode_combo.setCurrentText("CBC")
