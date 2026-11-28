@@ -373,7 +373,7 @@ class MainWindow(QMainWindow):
                 target = Path(file_path)
                 if target.suffix.lower() != ".png":
                     target = target.with_suffix(".png")
-                self.current_output_image.save(target, format="PNG")  # Lossless PNG preserves exact ciphertext & metadata
+                self.current_output_image.save(target, format="PNG")
                 self._update_status(f"Output image saved to {target.name}")
         except Exception as exc:
             self._update_status(f"Failed to save image: {exc}", is_error=True)
@@ -383,13 +383,13 @@ class MainWindow(QMainWindow):
         try:
             if self.current_input_image is None:
                 raise RuntimeError("Please select an image first.")
-            key = decode_key(self.key_input.text())
+            key = decode_key(self.key_input.text())  # Decode and validate Base64 AES key
             mode = self._selected_mode()
             iv = generate_iv() if mode.iv_required else None  # Fresh 16-byte IV for CBC/CTR
 
-            plain_pixels = extract_bgr_bytes(self.current_input_image)
-            ciphertext = encrypt_bytes(plain_pixels, key, mode, iv)
-            self.current_output_image = pack_encrypted_image(
+            plain_pixels = extract_bgr_bytes(self.current_input_image)  # Extract raw 24-bit BGR bytes
+            ciphertext = encrypt_bytes(plain_pixels, key, mode, iv)  # Encrypt pixel bytes with AES
+            self.current_output_image = pack_encrypted_image(  # Pack ciphertext + metadata row into PNG-ready image
                 self.current_input_image.width,
                 self.current_input_image.height,
                 ciphertext,
@@ -407,12 +407,12 @@ class MainWindow(QMainWindow):
         try:
             if self.current_input_image is None:
                 raise RuntimeError("Please select an encrypted image first.")
-            key = decode_key(self.key_input.text())
+            key = decode_key(self.key_input.text())  # Decode and validate Base64 AES key
             mode = self._selected_mode()
 
-            pkg = unpack_encrypted_image(self.current_input_image)  # Extract IV & full ciphertext
-            decrypted_pixels = decrypt_bytes(pkg.ciphertext, key, mode, pkg.iv)
-            self.current_output_image = rebuild_plain_image(
+            pkg = unpack_encrypted_image(self.current_input_image)  # Unpack original size, IV, and full ciphertext
+            decrypted_pixels = decrypt_bytes(pkg.ciphertext, key, mode, pkg.iv)  # Decrypt back to raw BGR pixels
+            self.current_output_image = rebuild_plain_image(  # Reconstruct original image from decrypted BGR bytes
                 pkg.original_width, pkg.original_height, decrypted_pixels
             )
             self.output_preview.setPixmap(pil_to_pixmap(self.current_output_image))
