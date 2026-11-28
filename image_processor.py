@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from PIL import Image
 
 BYTES_PER_PIXEL = 3
-METADATA_HEADER_FORMAT = ">IB"
+METADATA_HEADER_FORMAT = ">IB"  # 4-byte big-endian uint (cipher_length) + 1-byte uchar (iv_length)
 METADATA_HEADER_SIZE = struct.calcsize(METADATA_HEADER_FORMAT)
 
 
@@ -20,39 +20,39 @@ class EncryptedImagePackage:
     ciphertext: bytes
 
 
+# Converts any image to opaque RGB, compositing alpha onto black to match Java AWT
 def _to_rgb(image: Image.Image) -> Image.Image:
-    """Convert any PIL image to opaque RGB, compositing transparency onto black."""
     if image.mode == "RGB":
         return image
     if image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info:
         rgba = image.convert("RGBA")
-        canvas = Image.new("RGB", rgba.size, (0, 0, 0))
+        canvas = Image.new("RGB", rgba.size, (0, 0, 0))  # Black background for transparency
         canvas.paste(rgba, mask=rgba.getchannel("A"))
         return canvas
     return image.convert("RGB")
 
 
+# Extracts raw 24-bit BGR pixel bytes matching Java's TYPE_3BYTE_BGR layout
 def extract_bgr_bytes(image: Image.Image) -> bytes:
-    """Extract raw 24-bit BGR pixel bytes matching Java's TYPE_3BYTE_BGR layout."""
     if image is None:
         raise ValueError("Source image cannot be None.")
     return _to_rgb(image).tobytes("raw", "BGR")
 
 
+# Rebuilds an RGB image from decrypted 24-bit BGR pixel bytes
 def rebuild_plain_image(width: int, height: int, decrypted_bytes: bytes) -> Image.Image:
-    """Reconstruct a PIL RGB image from decrypted 24-bit BGR pixel bytes."""
     expected_length = width * height * BYTES_PER_PIXEL
     if decrypted_bytes is None or len(decrypted_bytes) != expected_length:
         raise ValueError("Decrypted data size does not match image dimensions.")
     return Image.frombytes("RGB", (width, height), decrypted_bytes, "raw", "BGR")
 
 
+# Packs encrypted pixels and a bottom metadata row into a (height + 1) image
 def pack_encrypted_image(
     width: int, height: int, ciphertext: bytes, iv: bytes | None
 ) -> Image.Image:
-    """Pack ciphertext pixels and a bottom metadata row into a (height + 1) image."""
     pixel_data_length = width * height * BYTES_PER_PIXEL
-    extra_padding = len(ciphertext) - pixel_data_length
+    extra_padding = len(ciphertext) - pixel_data_length  # 1..16 overflow bytes from PKCS#7
     if extra_padding < 0:
         raise ValueError("Ciphertext is smaller than the image pixel buffer.")
 
@@ -63,20 +63,20 @@ def pack_encrypted_image(
         + ciphertext[pixel_data_length:]
     )
     row_bytes = width * BYTES_PER_PIXEL
-    if row_bytes < len(metadata):
+    if row_bytes < len(metadata):  # Reject narrow images that can't fit metadata in one row
         raise ValueError("Image width is too small to store encryption metadata.")
 
     full_bytes = ciphertext[:pixel_data_length] + metadata.ljust(row_bytes, b"\x00")
     return Image.frombytes("RGB", (width, height + 1), full_bytes, "raw", "BGR")
 
 
+# Unpacks original dimensions, IV, and full ciphertext from the bottom metadata row
 def unpack_encrypted_image(encrypted_image: Image.Image) -> EncryptedImagePackage:
-    """Read the bottom metadata row to recover original dimensions, IV, and ciphertext."""
-    if encrypted_image is None or encrypted_image.height < 2:
+    if encrypted_image is None or encrypted_image.height < 2:  # Needs >= 1 pixel row + 1 metadata row
         raise ValueError("Invalid encrypted image.")
 
     original_width = encrypted_image.width
-    original_height = encrypted_image.height - 1
+    original_height = encrypted_image.height - 1  # Exclude bottom metadata row
     pixel_data_length = original_width * original_height * BYTES_PER_PIXEL
     row_bytes = original_width * BYTES_PER_PIXEL
 
@@ -86,6 +86,7 @@ def unpack_encrypted_image(encrypted_image: Image.Image) -> EncryptedImagePackag
     )
     extra_padding = cipher_length - pixel_data_length
 
+    # Sanity checks to reject normal unencrypted images
     if (
         cipher_length < pixel_data_length
         or extra_padding > 16

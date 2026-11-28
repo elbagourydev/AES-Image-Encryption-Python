@@ -373,18 +373,19 @@ class MainWindow(QMainWindow):
                 target = Path(file_path)
                 if target.suffix.lower() != ".png":
                     target = target.with_suffix(".png")
-                self.current_output_image.save(target, format="PNG")
+                self.current_output_image.save(target, format="PNG")  # Lossless PNG preserves exact ciphertext & metadata
                 self._update_status(f"Output image saved to {target.name}")
         except Exception as exc:
             self._update_status(f"Failed to save image: {exc}", is_error=True)
 
+    # Encrypts the loaded input image using the selected AES mode and key
     def on_encrypt_image(self) -> None:
         try:
             if self.current_input_image is None:
                 raise RuntimeError("Please select an image first.")
             key = decode_key(self.key_input.text())
             mode = self._selected_mode()
-            iv = generate_iv() if mode.iv_required else None
+            iv = generate_iv() if mode.iv_required else None  # Fresh 16-byte IV for CBC/CTR
 
             plain_pixels = extract_bgr_bytes(self.current_input_image)
             ciphertext = encrypt_bytes(plain_pixels, key, mode, iv)
@@ -401,6 +402,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self._update_status(f"Encryption failed: {exc}", is_error=True)
 
+    # Decrypts the loaded encrypted image using the embedded metadata and selected mode/key
     def on_decrypt_image(self) -> None:
         try:
             if self.current_input_image is None:
@@ -408,7 +410,7 @@ class MainWindow(QMainWindow):
             key = decode_key(self.key_input.text())
             mode = self._selected_mode()
 
-            pkg = unpack_encrypted_image(self.current_input_image)
+            pkg = unpack_encrypted_image(self.current_input_image)  # Extract IV & full ciphertext
             decrypted_pixels = decrypt_bytes(pkg.ciphertext, key, mode, pkg.iv)
             self.current_output_image = rebuild_plain_image(
                 pkg.original_width, pkg.original_height, decrypted_pixels
